@@ -15,7 +15,7 @@
 # STAGE 1: DEPENDENCY BUILDER
 # ==========================================
 
-FROM python:3.12-slim-bookworm AS dependencies
+FROM python:3.12-slim-bookworm AS builder
 
 # Set up dependency workspace
 WORKDIR /tmp/build
