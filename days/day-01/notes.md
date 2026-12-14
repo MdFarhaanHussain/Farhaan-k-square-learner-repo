@@ -136,7 +136,7 @@ Built a new Docker image using the improved Dockerfile.
 ### Build command
 
 ```bash
-docker build -t claimdesk:optimized .
+docker build -t claimdesk:day1 .
 ```
 
 ### Final image size
@@ -176,19 +176,19 @@ It allows Docker images to be stored, shared, and downloaded by other machines.
 **2. Authenticated using a Docker Hub Personal Access Token.**
 
 ```bash
-docker login -u YOUR_USERNAME
+docker login -u mdfarhaan42
 ```
 
 **3. Tagged the local Docker image.**
 
 ```bash
-docker tag claimdesk:optimized YOUR_USERNAME/REPOSITORY:optimized
+docker tag claimdesk:day1 mdfarhaan42/claimdesk:day1
 ```
 
 **4. Pushed the image to Docker Hub.**
 
 ```bash
-docker push YOUR_USERNAME/REPOSITORY:optimized
+docker push mdfarhaan42/claimdesk:day1
 ```
 
 **5. Verified the image in Docker Hub.**
