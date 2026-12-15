@@ -1,274 +1,191 @@
+# Day 1 task: run ClaimDesk the way production runs
 
-# Day 1 – EC2 Setup and Docker Productionization
+**Client situation.** Meridian Mutual's IT head, Ramesh Iyer: "Your claims app runs on your laptop. Ours has to run for 40 claims handlers, every working day. Show me it can."
 
-## 1. Objective
+**Where you work:** the terminal of your VM (`fde-vm`), in your own Google Cloud project. Open it with the **SSH** button in Compute Engine, VM instances.
+**Time:** about 2.5 hours.
 
-The objective of Day 1 was to understand AWS EC2 and Docker, containerize the application, improve the existing Dockerfile to meet production standards, and publish the optimized Docker image to Docker Hub.
+## Step 0: get ready (5 minutes)
 
----
+**Setup not done yet?** Follow [SETUP.md](../../SETUP.md) first (about 40 minutes, much of it waiting). You are ready when `bash scripts/check-setup.sh` shows all OK and `kubectl get nodes` shows 2 nodes Ready. Then continue below.
 
-## 2. Creating an AWS EC2 Instance
+**Setup already done?** Skip SETUP.md. In the Google Cloud website, open **Compute Engine**, then **VM instances**. Tick `fde-vm`, click **Start / Resume**, wait for the green tick, then click **SSH**. In the VM terminal, run one command at a time:
 
-Created an EC2 instance using AWS.
-
-### What I learned
-
-- EC2 (Elastic Compute Cloud) provides virtual servers in the AWS cloud.
-- An EC2 instance can be used to host and run applications.
-- Connected to the EC2 instance remotely using SSH.
-- Understood the role of the `.pem` private key in establishing a secure SSH connection.
-- Learned that EC2 instances can run Linux distributions such as Ubuntu.
-
----
-
-## 3. Understanding Docker and Dockerfile
-
-Learned what Docker is and how it helps package applications into containers.
-
-### What is a Dockerfile?
-
-A Dockerfile is a text file containing instructions that Docker uses to build a Docker image.
-
-It defines:
-- The base image.
-- The application working directory.
-- Required dependencies.
-- Application source code.
-- Environment variables.
-- The command used to start the application.
-
-### Understanding the relationship
-
-- **Dockerfile:** Instructions to build an image.
-- **Docker Image:** A packaged application containing its dependencies and runtime environment.
-- **Docker Container:** A running instance of a Docker image.
-
----
-
-## 4. Creating the Initial Docker Image
-
-Created an initial Docker image using the existing Dockerfile.
-
-### Build command
-
-```bash
-docker build -t claimdesk:before .
+```
+gcloud container clusters resize fde --zone asia-south1-a --num-nodes 2 --quiet
 ```
 
-### Initial image size
-
-**1.75 GB**
-
-### Why was the initial image not production-ready?
-
-The initial Dockerfile had several limitations:
-
-- Used a relatively large Python base image.
-- Did not optimize image size.
-- Installed dependencies without optimizing the build process.
-- Did not implement a dedicated non-root application user.
-- Did not follow an optimized multi-stage build approach.
-- Did not adequately address production security and efficiency.
-
-This helped me understand why a Dockerfile that works on a developer's laptop may not be suitable for production.
-
----
-
-## 5. Understanding Production-Ready Dockerfiles
-
-Learned about the practices involved in creating production-ready Docker images.
-
-### Improvements implemented
-
-| Practice | Purpose |
-|---|---|
-| Slim base image | Reduces the base image size |
-| Multi-stage builds | Separates dependency preparation from the runtime environment |
-| Non-root user | Improves container security |
-| Dependency optimization | Avoids unnecessary files and caches |
-| Layer optimization | Improves Docker build caching |
-| `.dockerignore` | Excludes unnecessary files from the build context |
-| Health checks | Monitors application health |
-| Python environment variables | Improves Python runtime behavior |
-
-### Multi-stage builds
-
-Understood how multi-stage builds help reduce image size.
-
-The builder stage prepares dependencies, while the runtime stage contains the components required to execute the application.
-
-This avoids carrying unnecessary build-time tools into the final image.
-
-### Non-root execution
-
-Learned why running applications as root is a security risk.
-
-Created a dedicated application user and configured Docker to execute the application using that user.
-
-### Health checks
-
-Learned how Docker's `HEALTHCHECK` instruction can periodically verify whether the application is responding correctly.
-
----
-
-## 6. Modifying the Dockerfile
-
-Updated the existing Dockerfile to incorporate production-oriented practices.
-
-The improvements included:
-
-- Switching to a slim Python base image.
-- Implementing multi-stage builds.
-- Creating a dedicated non-root user.
-- Optimizing dependency installation.
-- Copying application files with appropriate ownership.
-- Adding a health check.
-- Configuring Python environment variables.
-
-The updated Dockerfile was also pushed to GitHub.
-
----
-
-## 7. Creating the Production Docker Image
-
-Built a new Docker image using the improved Dockerfile.
-
-### Build command
-
-```bash
-docker build -t claimdesk:day1 .
+```
+cd ~/fde
 ```
 
-### Final image size
-
-**Approximately 270 MB**
-
-### Image size comparison
-
-| Version | Image Size |
-|---|---:|
-| Initial image | 1.75 GB |
-| Optimized image | 270 MB |
-
-The optimized image is approximately 85% smaller than the original image.
-
-### Percentage reduction
-
-```text
-((1.75 GB - 0.27 GB) / 1.75 GB) * 100
-= 84.57%
+```
+git fetch --tags --force
 ```
 
-This demonstrated the impact of Dockerfile optimization and multi-stage builds on image size.
-
----
-
-## 8. Publishing the Image to Docker Hub
-
-Learned how Docker Hub works as a remote container image registry.
-
-It allows Docker images to be stored, shared, and downloaded by other machines.
-
-### Steps performed
-
-**1. Created a Docker Hub repository.**
-
-**2. Authenticated using a Docker Hub Personal Access Token.**
-
-```bash
-docker login -u mdfarhaan42
+```
+git checkout day-01-start
 ```
 
-**3. Tagged the local Docker image.**
-
-```bash
-docker tag claimdesk:day1 mdfarhaan42/claimdesk:day1
+```
+cd claims-app
 ```
 
-**4. Pushed the image to Docker Hub.**
+You are ready when `kubectl get nodes` shows 2 nodes Ready. If anything fails, run `bash ~/fde/scripts/check-setup.sh` and see [SETUP.md](../../SETUP.md).
 
-```bash
-docker push mdfarhaan42/claimdesk:day1
+All commands below run from `~/fde/claims-app`. Wherever you see `YOUR_PROJECT_ID`, use your own Project ID (`gcloud config get-value project` prints it).
+
+## What to build
+
+**How to edit files:** `nano FILENAME` opens a file in the terminal. Use the arrow keys to move, type to change, **Ctrl + O** then **Enter** to save, and **Ctrl + X** to close. To create a new file, use `nano` with the new name.
+
+1. **First, measure the starter image.** Before you change anything, build the starter Dockerfile:
+   ```
+   docker build -t claimdesk:before .
+   ```
+   ```
+   docker images
+   ```
+   Note the SIZE of `claimdesk:before`. You need it for notes.md.
+
+   **Then fix the Dockerfile** in `claims-app/` so that:
+   - it uses a small base image and a multi-stage build (tools to build in one stage, only what is needed to run in the final stage);
+   - only the files the app needs are copied (add a `.dockerignore`);
+   - the app runs as a non-root user;
+   - Docker can tell if the app is alive (a `HEALTHCHECK` that calls `/health`).
+
+   **Hints**, in the order the lines appear in your new Dockerfile (this is the one shown in class):
+   - Stage 1: `FROM python:3.12-slim AS build`, then copy only `requirements.txt` and install the packages into a separate folder: `RUN pip install --no-cache-dir --prefix=/install -r requirements.txt`.
+   - Stage 2: `FROM python:3.12-slim` again and `WORKDIR /app`, then `COPY --from=build /install /usr/local` to bring over only the installed packages.
+   - Copy only the code: `COPY app ./app` and `COPY scripts ./scripts`.
+   - Add a user and switch to it: `RUN useradd --create-home appuser`, then `USER appuser`.
+   - `EXPOSE 8000`, then the health check. The slim image has no curl, so use Python:
+     ```
+     HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)" || exit 1
+     ```
+   - Keep the last line (`CMD ["uvicorn", ...]`) as it is.
+   - `.dockerignore` is a new file next to the Dockerfile. List what the image does not need, one per line: `.git`, `tests/`, `k8s/`, `__pycache__/`, `*.pyc`.
+2. **Build and check it locally, then send it to your registry:**
+   ```
+   docker build -t claimdesk:day1 .
+   ```
+   This builds your fixed image on your VM, so you can check its size and user.
+   ```
+   docker images
+   ```
+   Note the SIZE of `claimdesk:day1` and compare it with `claimdesk:before`.
+   ```
+   docker run --rm claimdesk:day1 whoami
+   ```
+   This starts the image once and prints the user it runs as. It should not say `root`.
+   Now send it to your registry. First give the image its full registry address (a second name for the same image):
+   ```
+   docker tag claimdesk:day1 asia-south1-docker.pkg.dev/$(gcloud config get-value project)/claimdesk/claimdesk:day1
+   ```
+   ```
+   docker push asia-south1-docker.pkg.dev/$(gcloud config get-value project)/claimdesk/claimdesk:day1
+   ```
+   The push uploads the image to your registry in Mumbai and ends with a `digest: sha256:...` line. If it says `unauthenticated` or `denied`, run `gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet` and push again.
+3. **Kubernetes files.** The starter files are in `claims-app/k8s/`, the same ones shown in class. Open each one with `nano` (for example `nano k8s/config.yaml`) and read its comments. There are **3 TODO lines** to complete:
+   - `k8s/config.yaml` (a ConfigMap and a Secret): **TODO 1**, choose a database password and put it in both places marked `CHANGE_ME`. Use only letters and numbers.
+   - `k8s/postgres.yaml` (the database): complete already. Read it; nothing to change.
+   - `k8s/app.yaml` (the app): **TODO 2**, set `replicas` to 2. **TODO 3**, put your Project ID in the image address. This command does TODO 3 for you:
+     ```
+     sed -i "s/YOUR_PROJECT_ID/$(gcloud config get-value project)/" k8s/app.yaml
+     ```
+   Check that no `CHANGE_ME` or `YOUR_PROJECT_ID` is left (this should print nothing):
+   ```
+   grep -rn "CHANGE_ME\|YOUR_PROJECT_ID" k8s/
+   ```
+4. **Deploy and prove it.** Send the settings and the database first:
+   ```
+   kubectl apply -f k8s/config.yaml -f k8s/postgres.yaml
+   ```
+   Then the app:
+   ```
+   kubectl apply -f k8s/app.yaml
+   ```
+   ```
+   kubectl get pods -o wide
+   ```
+   Run it again until all 3 pods show `Running` (about a minute). Then open a tunnel to the app:
+   ```
+   kubectl port-forward svc/claimdesk 8080:80
+   ```
+   port-forward keeps running in this window; leave it open. Open a second terminal: click **SSH** on `fde-vm` again. Run these in the new window:
+   ```
+   cd ~/fde/claims-app
+   ```
+   ```
+   python scripts/seed.py http://localhost:8080
+   ```
+   ```
+   curl localhost:8080/claims
+   ```
+   You should see the 4 sample claims.
+5. **Break it on purpose** (second SSH window). Delete one app pod, using a NAME from `kubectl get pods`:
+   ```
+   kubectl delete pod NAME
+   ```
+   ```
+   kubectl get pods -o wide
+   ```
+   Then delete the database pod the same way (its NAME starts with `postgres`), and read the claims again:
+   ```
+   kubectl delete pod NAME
+   ```
+   ```
+   curl localhost:8080/claims
+   ```
+   If curl says `Couldn't connect to server`, port-forward stopped (it does when the pod it was attached to is deleted). Run it again in the first SSH window, then repeat the curl.
+
+## Show that it works
+
+Keep notes as you go (in a text file on your laptop, or anywhere you like). You hand them in at the end. Your notes answer three things:
+- the size of your image before and after (from `docker images`), and the user it runs as (`docker run --rm claimdesk:day1 whoami`);
+- the output of `kubectl get pods -o wide` before and after you delete one app pod, and one sentence on what happened (look at the NODE column too);
+- what happened to the claims when you deleted the Postgres pod, and why (you will fix this on Days 2 and 4).
+
+## Done when
+
+- [ ] Image is multi-stage, runs as a non-root user and has a health check
+- [ ] Your image is in your `claimdesk` registry (`gcloud artifacts docker images list asia-south1-docker.pkg.dev/YOUR_PROJECT_ID/claimdesk`)
+- [ ] `kubectl get pods` shows 2 app pods and 1 Postgres pod running
+- [ ] `GET /claims` through port-forward returns the 4 sample claims
+- [ ] A deleted app pod is replaced without you doing anything
+- [ ] `notes.md` answers the three questions above
+- [ ] Your work is in your own copy of the repo on GitHub (next section)
+
+## Hand in your work (on github.com, about 5 minutes)
+
+**How this is graded:** the AI Companion grades your Day 1 work from your fork: `days/day-01/notes.md` and the files below. Use these exact file names: a missing file has nothing to grade.
+
+You do this in your browser, on your own copy (fork) of the repo, not in the VM terminal. If you have not made your fork yet, see "Your own copy on GitHub" in SETUP.md.
+
+1. Open your fork: `https://github.com/YOUR_GITHUB_USERNAME/k-square-learner-repo`.
+2. **Your notes:** click **Add file**, then **Create new file**. Name it `days/day-01/notes.md`, paste your notes, and click **Commit changes**.
+3. **Your Dockerfile:** open `claims-app/Dockerfile`, click the pencil icon (**Edit**), replace everything with your Dockerfile, and click **Commit changes**. To copy it: run `cat Dockerfile` in the VM terminal, and select the text it prints with your mouse: in the SSH window, selecting text copies it. (Do not press Ctrl + C in the terminal: there it stops a command.)
+4. **Your .dockerignore:** click **Add file**, then **Create new file**. Name it `claims-app/.dockerignore`, paste yours (copy it the same way, with `cat .dockerignore`), and click **Commit changes**.
+5. **Your app.yaml:** open `claims-app/k8s/app.yaml`, click the pencil icon, replace everything with yours (`cat k8s/app.yaml`), and click **Commit changes**. If the file is not in your fork, use **Add file**, then **Create new file**, with the name `claims-app/k8s/app.yaml`. Do not upload `config.yaml`: it holds your password.
+6. Share the link to your fork as your program team asks.
+
+## Before you log off
+
+Stop your cluster's machines and your VM so they do not cost money overnight (see "Every day" in SETUP.md). Stop the port-forward first (Ctrl + C in its window), then:
+
+```
+gcloud container clusters resize fde --zone asia-south1-a --num-nodes 0 --quiet
 ```
 
-**5. Verified the image in Docker Hub.**
+```
+sudo poweroff
+```
 
-Learned the difference between:
-- `docker build` – Builds an image.
-- `docker tag` – Assigns an image name and tag.
-- `docker push` – Uploads an image to a remote registry.
-- `docker pull` – Downloads an image from a remote registry.
+## If you are stuck
 
----
+1. Read the error message: it usually names the problem.
+2. Check the troubleshooting table at the end of SETUP.md.
+3. A pod is not `Running`? Run `kubectl describe pod NAME` and read the last lines (Events). `ImagePullBackOff` means the image address in `k8s/app.yaml` is wrong; `CrashLoopBackOff` means the app keeps failing, so check `kubectl logs NAME`.
+4. Still stuck after 15 minutes? Ask for help, and share the command you ran, the full error message and your Project ID.
 
-## 9. GitHub and File Management
-
-Learned how to manage project files and Docker configuration using GitHub.
-
-Topics covered:
-
-- Git repositories and remote repositories.
-- Difference between local and remote repositories.
-- Understanding `origin` and `upstream`.
-- Forking and cloning repositories.
-- Pushing modified files to GitHub.
-- Transferring files between a local Windows machine and EC2 using SCP.
-
-Also learned about `.dockerignore` and how it differs from `.gitignore`.
-
----
-
-## 10. Key Learnings
-
-By the end of Day 1, I understood:
-
-1. How to create and access an AWS EC2 instance.
-2. How SSH works and the importance of PEM keys.
-3. What Docker and Dockerfiles are.
-4. How Docker images and containers differ.
-5. Why a working Dockerfile may not be production-ready.
-6. How multi-stage builds help optimize Docker images.
-7. Why applications should run as non-root users.
-8. How to use `.dockerignore`.
-9. How Docker health checks work.
-10. How to build, tag, and push Docker images.
-11. How Docker Hub acts as a remote container registry.
-12. How to manage project changes using GitHub.
-
----
-
-## 11. Final Outcome
-
-Successfully completed the initial Docker containerization and image optimization workflow.
-
-| Task | Result |
-|---|---|
-| Created AWS EC2 instance | Completed |
-| Understood Docker and Dockerfiles | Completed |
-| Built initial Docker image | 1.75 GB |
-| Identified production-readiness issues | Completed |
-| Improved Dockerfile | Completed |
-| Pushed updated Dockerfile to GitHub | Completed |
-| Built optimized Docker image | Approximately 270 MB |
-| Published image to Docker Hub | Completed |
-
-The optimized Docker image is approximately 85% smaller than the original image.
-
----
-
-## 12. Next Steps
-
-The next stage involves learning Kubernetes and deploying ClaimDesk using Kubernetes.
-
-Topics to explore:
-
-- Kubernetes architecture.
-- Kubernetes Pods.
-- Deployments and ReplicaSets.
-- Kubernetes Services.
-- Running multiple application replicas.
-- PostgreSQL deployment.
-- Pod failure testing.
-- Automatic Pod recovery.
-
-The objective is to understand how Kubernetes manages application deployment, scaling, and availability.
+The solution is tagged `day-01-solution` and is where Day 2 starts.
