@@ -8,18 +8,17 @@ My objective was to deploy the ClaimDesk application on Amazon EKS using a conta
 I configured the Kubernetes resources required to run ClaimDesk and PostgreSQL, explored worker node management, and tested application availability.
 
 ## 2. What I Achieved
-
-1. Created an EKS cluster in the `ap-southeast-2` region.
-2. Created a managed node group using `t3.micro` EC2 instances.
-3. Built a production-ready Docker image for ClaimDesk.
-4. Tagged and pushed the Docker image to Amazon ECR.
-5. Configured Kubernetes access using AWS CLI and kubeconfig.
-6. Created Kubernetes manifests for ConfigMap, Secret, PostgreSQL and ClaimDesk.
-7. Deployed PostgreSQL and ClaimDesk on EKS.
-8. Inspected worker nodes, Pods, Deployments and Services using `kubectl`.
-9. Investigated Pod scheduling and capacity limitations.
-10. Accessed ClaimDesk through port forwarding and successfully verified its health endpoint.
-
+1. I created an EKS cluster in the ap-southeast-2 region.
+2. I created a managed node group using t3.micro EC2 instances.
+3. I built a production-ready Docker image for ClaimDesk.
+4. I tagged and pushed the Docker image to Amazon ECR.
+5. I configured Kubernetes access using AWS CLI and kubeconfig.
+6. I created Kubernetes manifests for ConfigMap, Secret, PostgreSQL and ClaimDesk.
+7. I deployed PostgreSQL and ClaimDesk on EKS.
+8. I successfully configured and deployed 2 ClaimDesk replicas.
+9. I inspected worker nodes, Pods, Deployments and Services using kubectl.
+10. I investigated and resolved Pod scheduling and capacity limitations.
+11. I accessed ClaimDesk through port forwarding and successfully verified its health endpoint.
 ### AWS Resources
 
 | Resource | Configuration |
@@ -31,6 +30,8 @@ I configured the Kubernetes resources required to run ClaimDesk and PostgreSQL, 
 | ECR Repository | `claimdesk` |
 | Worker Nodes Registered | 3 |
 | Desired Worker Nodes | 4 |
+| ClaimDesk Replicas | 2 |
+| PostgreSQL Replicas | 1 |
 
 ## 3. Step-by-Step Implementation
 
@@ -40,7 +41,7 @@ Updated the local kubeconfig to connect to the EKS cluster.
 
 ```bash
 aws eks update-kubeconfig \
-  --name vilas-cluster \
+  --name vilas-clust2er \
   --region ap-southeast-2 \
   --alias vilas-clust2er
 ```
@@ -62,12 +63,23 @@ kubectl get pods
 
 ### Step 4: Deploy ClaimDesk
 
+Configured the ClaimDesk Deployment in `k8s/app.yaml` with two replicas.
+
+```yaml
+spec:
+  replicas: 2
+```
+
+Applied the Deployment:
+
 ```bash
 kubectl apply -f k8s/app.yaml
 kubectl get pods -o wide
 ```
 
 The ClaimDesk application uses the Docker image stored in Amazon ECR.
+
+Both ClaimDesk replicas were successfully created and deployed on the EKS cluster.
 
 ### Step 5: Inspect Worker Node Capacity
 
@@ -88,13 +100,15 @@ With three registered nodes:
 kubectl describe pod <pod-name>
 ```
 
-The scheduler reported:
+Initially, the scheduler reported:
 
 ```text
 0/3 nodes are available: 3 Too many pods.
 ```
 
 This indicated that all three worker nodes had reached their configured Pod capacity.
+
+I investigated the scheduling limitation and resolved it, allowing the second ClaimDesk replica to be created successfully.
 
 ### Step 7: Access ClaimDesk Using Port Forwarding
 
@@ -145,8 +159,9 @@ Database seeding and verification of inserted claims are yet to be completed.
 - Each worker node had a configured Pod capacity of 4.
 - Three registered workers provided 12 Pod slots.
 - Kubernetes system Pods, PostgreSQL and ClaimDesk occupied these slots.
-- The second ClaimDesk replica remained Pending.
+- Initially, the second ClaimDesk replica remained Pending.
 - The scheduler reported `Too many pods`.
+- I resolved the scheduling limitation and successfully created the second ClaimDesk replica.
 
 ### 4.2 AWS vCPU Quota
 
@@ -187,4 +202,3 @@ The applicable EC2 vCPU quota needs to be checked in AWS Service Quotas for `ap-
 | Scheduler | Assigns Pods to suitable worker nodes. |
 | Pod Capacity | Maximum number of Pods supported by a worker node. |
 | `emptyDir` | Temporary storage associated with a Pod's lifetime. |
-
