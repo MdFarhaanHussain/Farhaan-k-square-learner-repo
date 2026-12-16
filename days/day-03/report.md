@@ -1,269 +1,79 @@
+# Day 3 field report: ClaimDesk's server, built from code
 
-# ClaimDesk Deployment on AWS EKS
+**Prepared for:** Ramesh's team, Meridian Mutual
 
-## 1. Objective
+## 1. Summary for Ramesh
 
-My objective was to deploy the ClaimDesk application on Amazon EKS using a containerized Docker image stored in Amazon ECR.
+I used Terraform to manage the infrastructure required to run ClaimDesk, including its EC2 server, security group, and S3 bucket.
 
-I configured the Kubernetes resources required to run ClaimDesk and PostgreSQL, explored worker node management, and tested application availability.
+The infrastructure was successfully destroyed and recreated from a fresh copy of the repository.
 
-## 2. What I Achieved
+The Terraform rebuild took **1 minute and 3.092 seconds** (`real` time).
 
-1. I created an EKS cluster in the `ap-southeast-2` region.
-2. I created a managed node group using `t3.micro` EC2 instances.
-3. I built a production-ready Docker image for ClaimDesk.
-4. I tagged and pushed the Docker image to Amazon ECR.
-5. I configured Kubernetes access using AWS CLI and kubeconfig.
-6. I created Kubernetes manifests for ConfigMap, Secret, PostgreSQL and ClaimDesk.
-7. I deployed PostgreSQL and ClaimDesk on EKS.
-8. I successfully configured and deployed 2 ClaimDesk replicas.
-9. I inspected worker nodes, Pods, Deployments and Services using `kubectl`.
-10. I investigated and resolved Pod scheduling and capacity limitations.
-11. I accessed ClaimDesk through port forwarding and successfully verified its health endpoint.
+The application is configured to accept HTTP traffic on port 80 only from the public IP address configured in the security group.
 
-### AWS Resources
+The infrastructure can be recreated from code, but the claims stored in the server's database are not automatically restored.
 
-| Resource | Configuration |
-|---|---|
-| Region | `ap-southeast-2` |
-| EKS Cluster | `vilas-clust2er` |
-| Node Group | `vilas-nodegroup` |
-| Instance Type | `t3.micro` |
-| ECR Repository | `claimdesk` |
-| Worker Nodes Registered | 3 |
-| Desired Worker Nodes | 4 |
-| ClaimDesk Replicas | 2 |
-| PostgreSQL Replicas | 1 |
+The new application URL was generated successfully. Final verification through `GET /claims` is still pending.
 
-## 3. Amazon Elastic Container Registry (ECR)
+## 2. What I did
 
-Amazon Elastic Container Registry (ECR) is a fully managed AWS service used to store, manage and distribute Docker container images.
+### Job A: a home for claim documents
 
-I used Amazon ECR to store the production-ready ClaimDesk Docker image so that the Kubernetes worker nodes in my EKS cluster could pull the image and run the application.
+- **My Plan line:** `Plan: 1 to add, 0 to change, 0 to destroy.`
+- **What I created:** An Amazon S3 bucket using Terraform, with a generated bucket name beginning with `claimdesk-documents-`.
+- **Why it matters to Meridian:** S3 provides a separate storage location for claim documents instead of relying only on the application server's local storage. This makes it possible to manage documents independently of the server.
 
-### Steps I Performed
+### Job B: somebody left the door open
 
-1. I created an ECR repository named `claimdesk`.
-2. I authenticated Docker with Amazon ECR using AWS CLI.
-3. I tagged my locally built Docker image with the ECR repository URI.
-4. I pushed the tagged image to Amazon ECR.
-5. I verified that the image was successfully uploaded to the repository.
-6. I updated the ClaimDesk Kubernetes Deployment to use the image stored in ECR.
+- **What I did:** Manually added an HTTP ingress rule allowing traffic from `0.0.0.0/0` through port 80 in the AWS security group.
+- **What Terraform showed me:** `terraform plan` detected that the actual AWS security group configuration differed from the Terraform configuration. It identified the manually added public ingress rule as a change to be reverted.
+- **What I did next:** Ran `terraform apply` to restore the security group to the configuration defined in code.
+- **What I would ask before closing the door at a real client:** Who needs access to ClaimDesk? Should access be limited to office networks, a VPN, or specifically authorized users? I would confirm these requirements before changing firewall rules.
 
-### ECR Configuration
+### Job C: the handover test
 
-| Property | Value |
-|---|---|
-| AWS Service | Amazon ECR |
-| Repository Name | `claimdesk` |
-| AWS Region | `ap-southeast-2` |
-| Image Tag | `latest` |
-| Image URI | `704926627407.dkr.ecr.ap-southeast-2.amazonaws.com/claimdesk:latest` |
+- **How long the rebuild took:** `1m 3.092s` (`real` time), measured using `time terraform apply`.
+- **Terraform result:** `Apply complete! Resources: 3 added, 0 changed, 0 destroyed.`
+- **What came back:**
+  - The EC2 application server.
+  - The security group controlling network access.
+  - The S3 bucket for claim documents.
+  - The ClaimDesk application and PostgreSQL database, configured through the EC2 startup script.
+- **What did not come back:**
+  - The claim data stored in the previous server's PostgreSQL database.
+  - Any documents or other data that existed only on resources that were destroyed.
+- **New application URL:** `http://15.135.72.85/docs`
+- **Verification:** Open the application after startup and execute `GET /claims` in Swagger. Expected response: `[]`. This final check is pending confirmation.
 
-### Commands Used
+The important lesson is that infrastructure code can recreate servers and services, but it is not a backup of the data stored inside them.
 
-**Authenticate Docker with ECR**
+## 3. One risk I see
 
-```bash
-aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin 704926627407.dkr.ecr.ap-southeast-2.amazonaws.com
-```
+One major risk is storing claims in a PostgreSQL database running inside the EC2 application server.
 
-**Tag the Docker image**
+If the EC2 instance is destroyed or replaced, the database and its locally stored claim records can be lost.
 
-```bash
-docker tag claimdesk:latest 704926627407.dkr.ecr.ap-southeast-2.amazonaws.com/claimdesk:latest
-```
+For Meridian Mutual, losing claim records could affect customer service, claim processing, and business operations.
 
-**Push the image to ECR**
+I would first check where the database stores its data, whether persistent storage is configured, and whether automated backups are available.
 
-```bash
-docker push 704926627407.dkr.ecr.ap-southeast-2.amazonaws.com/claimdesk:latest
-```
+A better production approach would be to use a managed database such as Amazon RDS with automated backups and recovery procedures. Claim documents should be stored separately in S3, with appropriate backup and access controls.
 
-**Verify the uploaded image**
+## 4. How I used AI
 
-```bash
-aws ecr list-images --repository-name claimdesk --region ap-southeast-2
-```
+- **The most useful question I asked:** What comes back when infrastructure is rebuilt from code, and what does not? I learned that Terraform recreates infrastructure, but it does not automatically restore application data that was lost when the original server was destroyed.
+- **One thing the AI told me that I checked in my own terminal:** The AI explained that a fresh Terraform project should plan to create three resources. I checked this using `terraform plan` and got `Plan: 3 to add, 0 to change, 0 to destroy.` I also checked the final apply output and confirmed that all three resources were created.
 
-### How ECR and EKS Work Together
+## 5. One problem I hit
 
-- Amazon ECR stores the Docker image.
-- Amazon EKS manages the Kubernetes cluster.
-- Kubernetes worker nodes pull the required image from ECR.
-- Kubernetes uses the pulled image to create and run application containers inside Pods.
+While preparing to push my Day 3 Terraform files to my GitHub fork, I encountered a Git detached HEAD state.
 
-This allowed me to separate container image storage from application deployment.
+When I tried switching to the `main` branch, Git warned that the untracked `storage.tf` file would be overwritten.
 
-## 4. Step-by-Step Implementation
+I used `git stash push -u` to preserve both the modified and untracked files. After switching to my fork's `main` branch, `git stash pop` restored the tracked modification but could not restore `storage.tf` because a file with that name already existed.
 
-### Step 1: Configure EKS Access
+I checked the stash using `git stash list` and `git stash show -u --name-only` and confirmed that both files were preserved.
 
-I updated the local kubeconfig to connect to the EKS cluster.
+This taught me how Git handles detached HEAD states, untracked files, and stashes.
 
-```bash
-aws eks update-kubeconfig \
-  --name vilas-clust2er \
-  --region ap-southeast-2 \
-  --alias vilas-clust2er
-```
-
-### Step 2: Verify Worker Nodes
-
-```bash
-kubectl get nodes -o wide
-```
-
-Three worker nodes successfully registered with Kubernetes.
-
-### Step 3: Deploy Configuration and PostgreSQL
-
-```bash
-kubectl apply -f k8s/config.yaml -f k8s/postgres.yaml
-kubectl get pods
-```
-
-### Step 4: Deploy ClaimDesk
-
-I configured the ClaimDesk Deployment in `k8s/app.yaml` with two replicas.
-
-```yaml
-spec:
-  replicas: 2
-```
-
-I applied the Deployment:
-
-```bash
-kubectl apply -f k8s/app.yaml
-kubectl get pods -o wide
-```
-
-The ClaimDesk application uses the Docker image stored in Amazon ECR.
-
-Both ClaimDesk replicas were successfully created and deployed on the EKS cluster.
-
-### Step 5: Inspect Worker Node Capacity
-
-```bash
-kubectl describe nodes
-```
-
-The output showed that each registered worker node had a Pod capacity of 4.
-
-With three registered nodes:
-
-- Total worker nodes: 3
-- Pod capacity per node: 4
-- Total Pod slots: 12
-
-### Step 6: Investigate Pending Pods
-
-```bash
-kubectl describe pod <pod-name>
-```
-
-Initially, the scheduler reported:
-
-```text
-0/3 nodes are available: 3 Too many pods.
-```
-
-This indicated that all three worker nodes had reached their configured Pod capacity.
-
-I investigated the scheduling limitation and resolved it, allowing the second ClaimDesk replica to be created successfully.
-
-### Step 7: Access ClaimDesk Using Port Forwarding
-
-```bash
-kubectl port-forward svc/claimdesk 8080:80
-```
-
-In another terminal, I tested the application:
-
-```bash
-curl http://localhost:8080/health
-```
-
-Response:
-
-```json
-{"status":"ok"}
-```
-
-This confirmed that ClaimDesk was accessible through the Kubernetes Service.
-
-### Step 8: Set Up Python Virtual Environment
-
-While preparing to run the database seed script, I encountered a missing `httpx` module.
-
-I used a Python virtual environment to avoid installing packages directly into the system-managed Python environment.
-
-```bash
-sudo apt update
-sudo apt install -y python3-venv python3-pip
-
-python3 -m venv venv
-source venv/bin/activate
-
-python -m pip install httpx
-```
-
-### Step 9: Run Database Seeding
-
-```bash
-python scripts/seed.py http://localhost:8080
-```
-
-Database seeding and verification of inserted claims are yet to be completed.
-
-## 5. Issues Encountered
-
-### 5.1 Worker Node Pod Capacity
-
-- Each worker node had a configured Pod capacity of 4.
-- Three registered workers provided 12 Pod slots.
-- Kubernetes system Pods, PostgreSQL and ClaimDesk occupied these slots.
-- Initially, the second ClaimDesk replica remained Pending.
-- The scheduler reported `Too many pods`.
-- I investigated and resolved the scheduling limitation, allowing both ClaimDesk replicas to run successfully.
-
-### 5.2 AWS vCPU Quota
-
-When attempting to scale the managed node group to four workers, the fourth worker failed to launch.
-
-AWS reported:
-
-```text
-VcpuLimitExceeded
-
-You have requested more vCPU capacity than your current vCPU limit of 8 allows.
-```
-
-The node group entered the `DEGRADED` state.
-
-The applicable EC2 vCPU quota needs to be checked in AWS Service Quotas for `ap-southeast-2`.
-
-### 5.3 Python Dependency Installation
-
-- The default `python` command was unavailable.
-- Using `python3` revealed that `httpx` was missing.
-- Installing packages into system Python was blocked by PEP 668.
-- I prepared a Python virtual environment to resolve this issue.
-
-## 6. Important Concepts Learned
-
-| Concept | Understanding |
-|---|---|
-| Amazon EKS | Managed Kubernetes service provided by AWS. |
-| Amazon ECR | Stores and manages Docker images for deployment. |
-| Worker Node | EC2 instance that runs Kubernetes Pods. |
-| Instance Type | Defines worker hardware resources, such as `t3.micro`. |
-| Pod | Smallest deployable unit in Kubernetes. |
-| Deployment | Manages application Pods and desired replicas. |
-| Replica | An instance of an application Pod maintained by a Deployment. |
-| Service | Provides a stable network endpoint to access Pods. |
-| ConfigMap | Stores non-sensitive application configuration. |
-| Secret | Stores sensitive configuration values. |
-| Scheduler | Assigns Pods to suitable worker nodes. |
-| Pod Capacity | Maximum number of Pods supported by a worker node. |
